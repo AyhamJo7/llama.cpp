@@ -572,6 +572,45 @@ static void test_server_response_terminate(testing & t) {
 }
 
 //
+// streaming: first chunk
+//
+
+static void test_stream_first_chunk(testing & t) {
+    // the first token is not sent while it ends inside a UTF-8 character, so the first chunk can have n_decoded > 1
+    auto stream = [](task_response_type res_type) {
+        task_result_state state;
+        json chunks = json::array();
+        for (int32_t n_decoded : {2, 3}) {
+            server_task_result_cmpl_partial res;
+            res.res_type              = res_type;
+            res.n_decoded             = n_decoded;
+            res.n_prompt_tokens       = 1;
+            res.n_prompt_tokens_cache = 0;
+            res.post_sampling_probs   = false;
+            res.content               = common_chat_input("a");
+            res.update(state);
+            chunks.push_back(res.to_json());
+        }
+        return chunks;
+    };
+    auto count_events = [](const json & events, const std::string & name) {
+        return std::count_if(events.begin(), events.end(), [&](const json & ev) { return ev.at("event") == name; });
+    };
+
+    json chat = stream(TASK_RESPONSE_TYPE_OAI_CHAT);
+    t.assert_true("chat: role in first chunk", chat[0][0]["choices"][0]["delta"].contains("role"));
+    t.assert_true("chat: no role in second chunk", !chat[1][0]["choices"][0]["delta"].contains("role"));
+
+    json anthropic = stream(TASK_RESPONSE_TYPE_ANTHROPIC);
+    t.assert_equal("anthropic: first event", std::string("message_start"), anthropic[0][0]["event"].get<std::string>());
+    t.assert_equal("anthropic: message_start in second chunk", 0L, (long) count_events(anthropic[1], "message_start"));
+
+    json resp = stream(TASK_RESPONSE_TYPE_OAI_RESP);
+    t.assert_equal("resp: first event", std::string("response.created"), resp[0][0]["event"].get<std::string>());
+    t.assert_equal("resp: response.created in second chunk", 0L, (long) count_events(resp[1], "response.created"));
+}
+
+//
 // server_decision_escape_special_tokens
 //
 
@@ -988,6 +1027,7 @@ int main(int argc, char ** argv) {
     t.test("server_prompt_reuse", test_server_prompt_reuse);
     t.test("server_pipe",   test_server_pipe);
     t.test("server_response_terminate", test_server_response_terminate);
+    t.test("stream_first_chunk", test_stream_first_chunk);
     t.test("decision_escape", test_decision_escape);
     t.test("rerank_template", test_rerank_template);
     t.test("decision_class_scores", test_decision_class_scores);

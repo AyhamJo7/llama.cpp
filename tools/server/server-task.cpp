@@ -1016,8 +1016,14 @@ void server_task_result_cmpl_partial::update(task_result_state & state) {
     // track if the accumulated message has any reasoning content
     anthropic_has_reasoning = !state.chat_msg.reasoning_content.empty();
 
-    if (res_type == TASK_RESPONSE_TYPE_OAI_RESP && !state.oai_resp_created && (is_progress || n_decoded == 1)) {
+    if (res_type == TASK_RESPONSE_TYPE_OAI_RESP) {
         state.oai_resp_created = true;
+    }
+
+    // the first token is not sent while it ends inside a UTF-8 character, so n_decoded can be > 1 here
+    if (!is_progress) {
+        is_first = !state.first_chunk_sent;
+        state.first_chunk_sent = true;
     }
 
     // Pre-compute state updates based on diffs (for next chunk)
@@ -1120,7 +1126,6 @@ json server_task_result_cmpl_partial::to_json_oaicompat() {
 }
 
 json server_task_result_cmpl_partial::to_json_oaicompat_chat() {
-    bool first = n_decoded == 1;
     std::time_t t = std::time(0);
     json choices;
 
@@ -1142,7 +1147,7 @@ json server_task_result_cmpl_partial::to_json_oaicompat_chat() {
         });
     };
     // We have to send an initial update to conform to openai behavior
-    if (first || is_progress) {
+    if (is_first || is_progress) {
         add_delta({
             {"role", "assistant"},
             {"content", nullptr},
@@ -1350,11 +1355,10 @@ json server_task_result_cmpl_partial::to_json_oaicompat_asr() {
 
 json server_task_result_cmpl_partial::to_json_anthropic() {
     json events = json::array();
-    bool first = (n_decoded == 1);
     // use member variables to track block state across streaming calls
     // (anthropic_thinking_block_started, anthropic_text_block_started)
 
-    if (first) {
+    if (is_first) {
         events.push_back({
             {"event", "message_start"},
             {"data", {

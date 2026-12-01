@@ -146,6 +146,9 @@ struct task_result_state {
     bool thinking_block_started = false;
     bool text_block_started = false;
 
+    // set once the first non-progress chunk is sent
+    bool first_chunk_sent = false;
+
     // for OpenAI Responses streaming API
     bool oai_resp_created = false;
     const std::string oai_resp_id;
@@ -494,6 +497,7 @@ struct server_task_result_cmpl_partial : server_task_result {
 
     bool post_sampling_probs;
     bool is_progress = false;
+    bool is_first = false; // first non-progress chunk of the stream
     bool is_begin = false; // whether to send 200 status to HTTP client (begin of SSE stream)
                            // ref: https://github.com/ggml-org/llama.cpp/pull/23884
     bool audio_commit_drained = false; // realtime: non-final commit has fully decoded
